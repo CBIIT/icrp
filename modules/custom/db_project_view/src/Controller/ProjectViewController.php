@@ -271,14 +271,34 @@ class ProjectViewController extends ControllerBase {
    */
   public function get_visible_project($project_id): array {
     $is_manager = ProjectStatusAccess::isManager();
-    $status = ProjectStatusAccess::projectStatus(self::get_connection(), $project_id);
+    $pdo = self::get_connection();
+    $status = ProjectStatusAccess::projectStatus($pdo, $project_id);
     if ($status && !$status['is_visible'] && !$is_manager) {
       return ['project_inactive' => TRUE, 'is_manager' => FALSE];
     }
     $results = self::get_project($project_id);
     $results['is_manager'] = $is_manager;
-    if ($status && $is_manager) {
-      $results['project_status'] = $status;
+    if ($status) {
+      // Sub-projects (NCIATWP-11797): Managers see each one's status; everyone else sees active ones only
+      $funding = ProjectStatusAccess::fundingStatuses($pdo, $project_id);
+      $rows = [];
+      foreach ($results['project_funding_details'] as $row) {
+        // a row missing from the status list is treated as inactive (fail closed)
+        $row_status = $funding[(int) $row['project_funding_id']] ?? ['is_active' => FALSE, 'updated_by' => NULL, 'updated_date' => NULL];
+        if ($is_manager) {
+          $row['is_active'] = $row_status['is_active'];
+          $row['status_updated_by'] = $row_status['updated_by'];
+          $row['status_updated_date'] = $row_status['updated_date'];
+          $rows[] = $row;
+        }
+        elseif ($row_status['is_active']) {
+          $rows[] = $row;
+        }
+      }
+      $results['project_funding_details'] = $rows;
+      if ($is_manager) {
+        $results['project_status'] = $status;
+      }
     }
     return $results;
   }

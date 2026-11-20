@@ -49,22 +49,27 @@ class DataTable extends Component {
                 {
                   this.props.columns.map((column, columnIndex) =>
                   <td key={columnIndex}>
-                    <span>
                     {
-                      (
-                        row[column.link]
-                        ? <a href={ row[column.link] } target={ column.external ? '_blank' : '_self' }  >
-                            { row[column.value] }
-                          </a>
-                        : row[column.value]
-                      ) || ''
+                      // a column can render its own cell, e.g. the Managers' Active checkbox (NCIATWP-11797)
+                      column.render
+                      ? column.render(row)
+                      : <span>
+                        {
+                          (
+                            row[column.link]
+                            ? <a href={ row[column.link] } target={ column.external ? '_blank' : '_self' }  >
+                                { row[column.value] }
+                              </a>
+                            : row[column.value]
+                          ) || ''
+                        }
+                        {
+                          column.imageSrc && row[column[column.imageFlag]]
+                          ? <img style={{marginLeft: 4}} src={column.imageSrc} alt="ORCID logo" />
+                          : null
+                        }
+                        </span>
                     }
-                    {
-                      column.imageSrc && row[column[column.imageFlag]]
-                      ? <img style={{marginLeft: 4}} src={column.imageSrc} alt="ORCID logo" />
-                      : null
-                    }
-                    </span>
                   </td>
                   )
                 }

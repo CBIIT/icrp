@@ -137,6 +137,33 @@ class ProjectStatusAccess {
   }
 
   /**
+   * The statuses of a project's sub-projects (NCIATWP-11797), keyed by ProjectFundingID.
+   *
+   * @param \PDO $pdo
+   *   A connection to icrp_data.
+   * @param mixed $project_id
+   *   The ProjectID.
+   *
+   * @return array
+   *   ProjectFundingID => is_active, updated_by, updated_date (YYYY-MM-DD; both NULL if never changed).
+   */
+  public static function fundingStatuses(PDO $pdo, $project_id): array {
+    $stmt = $pdo->prepare('SELECT ProjectFundingID, IsActive, StatusUpdatedBy, StatusUpdatedDate
+      FROM ProjectFunding WHERE ProjectID = :project_id');
+    $stmt->bindValue(':project_id', intval($project_id), PDO::PARAM_INT);
+    $stmt->execute();
+    $statuses = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+      $statuses[(int) $row['ProjectFundingID']] = [
+        'is_active' => (bool) $row['IsActive'],
+        'updated_by' => $row['StatusUpdatedBy'],
+        'updated_date' => self::formatDate($row['StatusUpdatedDate']),
+      ];
+    }
+    return $statuses;
+  }
+
+  /**
    * The page non-managers get instead of an inactive project or sub-project.
    *
    * Never cached, because a Manager can change the status at any time.
