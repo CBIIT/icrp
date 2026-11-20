@@ -354,6 +354,12 @@ class ProjectViewController extends ControllerBase {
   }
 
   public function getProjectFundingDetailsContent($project_id) {
+    // An inactive sub-project is for ICRP Managers only; they also see its status (NCIATWP-11798)
+    $status = ProjectStatusAccess::fundingStatus(self::get_connection(), $project_id);
+    $is_manager = ProjectStatusAccess::isManager();
+    if ($status && !$status['is_visible'] && !$is_manager) {
+      return ProjectStatusAccess::inactivePage('Project Funding Details');
+    }
     $results = self::get_funding($project_id);
     $show_orcid = count(array_filter(array_map(function($collaborator) {
       return $collaborator['pi_orcid'];
@@ -368,6 +374,7 @@ class ProjectViewController extends ControllerBase {
       '#cso_research_areas' => $results['cso_research_areas'],
       '#project_id' => $project_id,
       '#show_orcid' => $show_orcid,
+      '#funding_status' => $is_manager ? $status : NULL,
       '#attached' => [
         'library' => [
           'db_project_view/funding_view_resources'

@@ -13,6 +13,19 @@
 <hr style="margin: 0">
 
 <dl class="dl-horizontal margin-bottom margin-top">
+  {# NCIATWP-11798: the sub-project's status, for ICRP Managers only (the controller passes it to Managers only) #}
+  {% if funding_status %}
+    <dt>Status</dt>
+    <dd id="funding-status"><b>{{ funding_status.is_active ? 'Active' : 'Inactive' }}</b></dd>
+    <dt>Status Changed</dt>
+    <dd id="funding-status-changed">
+      {% if funding_status.updated_date %}
+        {{ funding_status.updated_date }} by {{ funding_status.updated_by | default('unknown') }}
+      {% else %}
+        Never changed
+      {% endif %}
+    </dd>
+  {% endif %}
   <dt>Title</dt>
   <dd>{{ funding_details.project_title | raw }}</dd>
   <dt>Alt. Award Code</dt>
