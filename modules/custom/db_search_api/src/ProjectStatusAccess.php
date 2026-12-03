@@ -3,6 +3,7 @@
 namespace Drupal\db_search_api;
 
 use PDO;
+use Drupal\Component\Utility\Html;
 use Symfony\Component\HttpFoundation\JsonResponse;
 
 /**
@@ -101,6 +102,68 @@ class ProjectStatusAccess {
       $length += strlen($id) + 1;
     }
     return $kept ? implode(',', $kept) : NULL;
+  }
+
+  /**
+   * What non-managers see instead of an inactive project (Luba, 2026-11-16).
+   */
+  const INACTIVE_MESSAGE = 'This project is no longer active.';
+
+  /**
+   * A base/parent project's status (NCIATWP-11799), or NULL if there's no such project.
+   *
+   * @param \PDO $pdo
+   *   A connection to icrp_data.
+   * @param mixed $project_id
+   *   The ProjectID.
+   *
+   * @return array|null
+   *   is_active, is_visible (whether the public sees it: active, with at least one active sub-project or none at all,
+   *   the rule behind vwActiveProjects), updated_by and updated_date (YYYY-MM-DD; both NULL if never changed).
+   */
+  public static function projectStatus(PDO $pdo, $project_id): ?array {
+    $stmt = $pdo->prepare('SELECT p.IsActive, p.StatusUpdatedBy, p.StatusUpdatedDate,
+        CASE WHEN EXISTS (SELECT 1 FROM vwActiveProjects v WHERE v.ProjectID = p.ProjectID) THEN 1 ELSE 0 END AS IsVisible
+      FROM Project p WHERE p.ProjectID = :project_id');
+    $stmt->bindValue(':project_id', intval($project_id), PDO::PARAM_INT);
+    $stmt->execute();
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ? [
+      'is_active' => (bool) $row['IsActive'],
+      'is_visible' => (bool) $row['IsVisible'],
+      'updated_by' => $row['StatusUpdatedBy'],
+      'updated_date' => self::formatDate($row['StatusUpdatedDate']),
+    ] : NULL;
+  }
+
+  /**
+   * The page non-managers get instead of an inactive project or sub-project.
+   *
+   * Never cached, because a Manager can change the status at any time.
+   *
+   * @param string $title
+   *   The page heading.
+   */
+  public static function inactivePage(string $title): array {
+    \Drupal::service('page_cache_kill_switch')->trigger();
+    return [
+      '#markup' => '<div class="native-font"><h1 class="h1">' . Html::escape($title) . '</h1>'
+        . '<p class="project-inactive-message margin-top">' . self::INACTIVE_MESSAGE . '</p></div>',
+      '#cache' => ['max-age' => 0],
+    ];
+  }
+
+  /**
+   * A SQL Server datetime as YYYY-MM-DD, or NULL.
+   */
+  private static function formatDate($value): ?string {
+    if ($value === NULL || $value === '') {
+      return NULL;
+    }
+    if ($value instanceof \DateTimeInterface) {
+      return $value->format('Y-m-d');
+    }
+    return substr((string) $value, 0, 10);
   }
 
   /**

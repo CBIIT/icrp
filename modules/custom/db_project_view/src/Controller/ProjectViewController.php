@@ -8,6 +8,7 @@ use Drupal\Core\Controller\ControllerBase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\JsonResponse;
+use Drupal\db_search_api\ProjectStatusAccess;
 use PDO;
 
 class ProjectViewController extends ControllerBase {
@@ -239,7 +240,11 @@ class ProjectViewController extends ControllerBase {
 
 
   public function getProjectDetailsContentDeprecated($project_id) {
-    $results = self::get_project($project_id);
+    $results = self::get_visible_project($project_id);
+    if (!empty($results['project_inactive'])) {
+      return ProjectStatusAccess::inactivePage('Project Details');
+    }
+    \Drupal::service('page_cache_kill_switch')->trigger();  // the status can change at any time (NCIATWP-11799)
     return [
       '#theme' => 'db_project_view',
       '#project_details' => $results['project_details'][0],
@@ -251,7 +256,31 @@ class ProjectViewController extends ControllerBase {
           'db_project_view/resources'
         ],
       ],
+      '#cache' => [
+        'max-age' => 0,
+      ],
     ];
+  }
+
+  /**
+   * Project data for the public Project Details page, by role (NCIATWP-11799).
+   *
+   * Non-managers get only ['project_inactive' => TRUE] for a project the public doesn't see (inactive, or active with
+   * no active sub-projects), so none of its data leaves the server. Managers always get the data, plus the project's
+   * status, who last changed it and when. 'is_manager' tells the page which tools to show.
+   */
+  public function get_visible_project($project_id): array {
+    $is_manager = ProjectStatusAccess::isManager();
+    $status = ProjectStatusAccess::projectStatus(self::get_connection(), $project_id);
+    if ($status && !$status['is_visible'] && !$is_manager) {
+      return ['project_inactive' => TRUE, 'is_manager' => FALSE];
+    }
+    $results = self::get_project($project_id);
+    $results['is_manager'] = $is_manager;
+    if ($status && $is_manager) {
+      $results['project_status'] = $status;
+    }
+    return $results;
   }
 
 
@@ -264,7 +293,7 @@ class ProjectViewController extends ControllerBase {
 
 
   public function getProjectDetails($project_id) {
-    $results = self::get_project($project_id);
+    $results = self::get_visible_project($project_id);
     return self::add_cors_headers(new JsonResponse($results));
   }
 
