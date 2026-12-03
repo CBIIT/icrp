@@ -11,6 +11,8 @@ use Drupal\Core\Controller\ControllerBase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 use Drupal\db_search_api\ProjectStatusAccess;
 use PDO;
 
@@ -47,17 +49,41 @@ private static function createResponse($data) {
       ? '/review'
       : '';
 
-    // NCIATWP-11796: export files are served by URL and named after the search ID, so give a Manager's Inactive
-    // search an unguessable file name (search IDs are sequential). Review exports read icrp_dataload and are skipped.
-    if ($data_upload_id == NULL && ProjectStatusAccess::isInactiveSearch($pdo, $search_id)) {
+    // NCIATWP-11796: a Manager's Inactive search lists projects hidden from everyone else, so its workbook is written
+    // outside the web root and handed out only by downloadPrivateExport() (manager role), under an unguessable name.
+    // Review exports read icrp_dataload and are skipped.
+    $private = $data_upload_id == NULL && ProjectStatusAccess::isInactiveSearch($pdo, $search_id);
+    if ($private) {
       $filename = preg_replace('/\.xlsx$/', '_' . bin2hex(random_bytes(16)) . '.xlsx', $filename);
     }
 
     return in_array($workbook_key, [DatabaseExport::EXPORT_GRAPHS_PUBLIC, DatabaseExport::EXPORT_GRAPHS_PARTNERS])
-      ? (new DatabaseExport())
+      ? (new DatabaseExport($private))
           ->exportGraphs($pdo, $search_id, $data_upload_id, $year, $workbook_key, $filename)
-      : (new DatabaseExport())
+      : (new DatabaseExport($private))
           ->exportResults($pdo, $search_id, $data_upload_id, $year, $workbook_key, $filename, $url_path_prefix);
+  }
+
+  /**
+   * Hands out a private export (a Manager's Inactive search, NCIATWP-11796) once, then deletes it.
+   *
+   * The route requires the manager role, so the file never reaches anyone else even if its URL is shared.
+   */
+  public static function downloadPrivateExport(string $filename) {
+    if (!preg_match('/^ICRP_[A-Za-z_]+_\d+_[0-9a-f]{32}\.xlsx$/', $filename)) {
+      return new Response('Not found.', 404);
+    }
+    $path = DatabaseExport::privateDirectory() . DIRECTORY_SEPARATOR . $filename;
+    if (!is_file($path)) {
+      return new Response('This export is no longer available. Please export again.', 404);
+    }
+    $response = new BinaryFileResponse($path, 200, [
+      'Content-Type'  => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Cache-Control' => 'private, no-store',
+    ]);
+    $response->setContentDisposition(ResponseHeaderBag::DISPOSITION_ATTACHMENT, $filename);
+    $response->deleteFileAfterSend(TRUE);
+    return $response;
   }
 
   function exportSearchResults(Request $request) {

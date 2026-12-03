@@ -1,3 +1,14 @@
+# NCIATWP-11796: a Manager's Inactive-search workbook, kept outside the web root and handed out only to Managers
+export.database.download_private:
+  path: '/api/database/export/download/{filename}'
+  defaults: { _controller: '\Drupal\db_export_results\Controller\DatabaseExportController::downloadPrivateExport' }
+  methods: [ GET ]
+  requirements:
+    _role: 'manager'
+    filename: 'ICRP_[A-Za-z_]+_\d+_[0-9a-f]{32}\.xlsx'
+  options:
+    no_cache: TRUE
+
 export.database.search_results:
   path: '/api/database/export/search_results'
   defaults: { _controller: '\Drupal\db_export_results\Controller\DatabaseExportController::exportSearchResults' }
