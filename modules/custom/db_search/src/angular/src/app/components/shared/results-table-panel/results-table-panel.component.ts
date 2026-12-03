@@ -90,7 +90,7 @@ export class ResultsTablePanelComponent {
   fundingIdHeader = {
     label: 'Funding ID',
     key: 'project_funding_id',
-    tooltip: 'ICRP ProjectFundingID of the sub-project shown in this row (ICRP Managers only)',
+    tooltip: 'Funding ID of the sub-project shown in this row (ICRP Managers only)',
     width: 100,
     sortable: false,
   };

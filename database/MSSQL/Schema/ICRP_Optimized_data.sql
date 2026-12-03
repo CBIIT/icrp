@@ -372,6 +372,13 @@ AS
 	from #baseProj b
 	JOIN  (SELECT projectid, projectfundingID FROM #projFunding WHERE Category='parent') p ON b.ProjectID = p.ProjectID
 
+    -- NCIATWP-11892 (option A): a search by Funding IDs shows the matched sub-project(s), so the lowest matched
+    -- Funding ID fills the row (title, PI, institution); #projFunding holds only the matched, eligible ones here
+    IF @projectFundingIDList IS NOT NULL
+        UPDATE b SET ProjectFundingID = m.ProjectFundingID
+        FROM #baseProj b
+        JOIN (SELECT ProjectID, MIN(ProjectFundingID) AS ProjectFundingID FROM #projFunding GROUP BY ProjectID) m ON b.ProjectID = m.ProjectID
+
 	SELECT @ResultCount=COUNT(*) FROM #baseProj	
 	SELECT @TotalRelatedProjectCount=COUNT(*) FROM (SELECT DISTINCT ProjectFundingID FROM #projFunding) u	
 	SELECT @LastBudgetYear=DATEPART(year, MAX(BudgetEndDate)) FROM #projFunding	
@@ -412,8 +419,11 @@ AS
 	--   Note: Return only base projects and projects' most recent funding
 	--------------------------------------------------------------------vvvv
 	SELECT base.ProjectID, base.AwardCode, base.projectfundingID AS LastProjectFundingID, f.Title, pi.LastName AS piLastName, pi.FirstName AS piFirstName,
-	 pi.ORC_ID AS piORCiD, i.Name AS institution, f.Amount, i.City, i.State, i.country,  c.name as CountryName, o.FundingOrgID, o.Name AS FundingOrg, o.Abbreviation AS FundingOrgShort
+	 pi.ORC_ID AS piORCiD, i.Name AS institution, f.Amount, i.City, i.State, i.country,  c.name as CountryName, o.FundingOrgID, o.Name AS FundingOrg, o.Abbreviation AS FundingOrgShort,
+	 mm.MatchedFundingIDs  -- NCIATWP-11892: every matched Funding ID of the row's project (NULL unless searching by Funding IDs)
 	FROM #baseProj base
+		LEFT JOIN (SELECT ProjectID, STRING_AGG(CAST(ProjectFundingID AS VARCHAR(12)), ', ') WITHIN GROUP (ORDER BY ProjectFundingID) AS MatchedFundingIDs
+			FROM (SELECT DISTINCT ProjectID, ProjectFundingID FROM #projFunding WHERE @projectFundingIDList IS NOT NULL) d GROUP BY ProjectID) mm ON mm.ProjectID = base.ProjectID
 		JOIN (SELECT ProjectID, MIN(ProjectFundingID) AS ProjectFundingID FROM ProjectFunding WHERE IsActive = @isActive GROUP BY ProjectID) maxf ON base.ProjectID = maxf.ProjectID
 		JOIN ProjectFunding f ON base.ProjectFundingID = f.ProjectFundingID
 		JOIN FundingOrg o ON f.FundingOrgID = o.FundingOrgID
@@ -733,6 +743,10 @@ CREATE PROCEDURE [dbo].[GetProjectsBySearchID]
 	@ResultCount INT OUTPUT  -- return the searchID		
 AS   
 	DECLARE @isActive BIT = CASE WHEN EXISTS (SELECT 1 FROM SearchCriteria WHERE SearchCriteriaID = @SearchID AND ProjectStatus = 'Inactive') THEN 0 ELSE 1 END  -- NCIATWP-11796: this search's mode (Inactive only for Manager searches)
+	-- NCIATWP-11892 (option A): a search by Funding IDs shows the matched sub-project(s), not the lowest Funding ID
+	DECLARE @fundingIDs VARCHAR(4000) = (SELECT ProjectFundingIDList FROM SearchCriteria WHERE SearchCriteriaID = @SearchID AND @SearchID > 0)
+	SELECT ProjectID, ProjectFundingID INTO #matched FROM ProjectFunding
+	WHERE @fundingIDs IS NOT NULL AND IsActive = @isActive AND ProjectFundingID IN (SELECT [VALUE] FROM dbo.ToIntTable(@fundingIDs))
 
 	------------------------------------------------------
 	-- Get saved search results by searchID
@@ -768,10 +782,14 @@ AS
 	--   Note: Return only base projects and projects' most recent funding
 	--------------------------------------------------------------------
 	SELECT r.ProjectID, p.AwardCode, minf.projectfundingID AS LastProjectFundingID,LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(f.Title, CHAR(9), ''), CHAR(13), ''), CHAR(10), ''))) AS Title, pi.LastName AS piLastName, pi.FirstName AS piFirstName, pi.ORC_ID AS piORCiD, i.Name AS institution, 
-		f.Amount, i.City, i.State, i.country, c.name as CountryName, o.FundingOrgID, o.Name AS FundingOrg, o.Abbreviation AS FundingOrgShort 
+		f.Amount, i.City, i.State, i.country, c.name as CountryName, o.FundingOrgID, o.Name AS FundingOrg, o.Abbreviation AS FundingOrgShort,
+		mm.MatchedFundingIDs  -- NCIATWP-11892: every matched Funding ID of the row's project (NULL unless searching by Funding IDs)
 	FROM #base r
 		JOIN Project p ON r.ProjectID = p.ProjectID
-		JOIN (SELECT ProjectID, MIN(ProjectFundingID) AS ProjectFundingID FROM ProjectFunding f WHERE IsActive = @isActive GROUP BY ProjectID) minf ON r.ProjectID = minf.ProjectID
+		JOIN (SELECT ProjectID, MIN(ProjectFundingID) AS ProjectFundingID FROM ProjectFunding f WHERE IsActive = @isActive
+			AND (@fundingIDs IS NULL OR ProjectFundingID IN (SELECT ProjectFundingID FROM #matched)) GROUP BY ProjectID) minf ON r.ProjectID = minf.ProjectID
+		LEFT JOIN (SELECT ProjectID, STRING_AGG(CAST(ProjectFundingID AS VARCHAR(12)), ', ') WITHIN GROUP (ORDER BY ProjectFundingID) AS MatchedFundingIDs
+			FROM #matched GROUP BY ProjectID) mm ON mm.ProjectID = r.ProjectID
 		JOIN ProjectFunding f ON minf.ProjectFundingID = f.projectFundingID
 		JOIN  (SELECT * FROM ProjectFundingInvestigator WHERE IsPrincipalInvestigator = 1) pi ON f.projectFundingID = pi.projectFundingID
 		JOIN Institution i ON i.InstitutionID = pi.InstitutionID

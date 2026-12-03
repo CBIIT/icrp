@@ -41,13 +41,13 @@
     </div>
 
     <!-- NCIATWP-11892: search by ICRP ProjectFundingID -->
-    <label class="form-label" for="project_funding_ids" tooltip="One or more ICRP ProjectFundingIDs, separated by commas or spaces">Funding IDs</label>
+    <label class="form-label" for="project_funding_ids" tooltip="One or more Funding IDs of sub-projects, separated by commas or spaces">Funding IDs</label>
     <input #fundingids
       class="text input"
       id="project_funding_ids"
       name="project_funding_ids"
       type="text"
-      placeholder="e.g. 343, 349"
+      placeholder="e.g. 353, 207431"
       [formControl]="form.controls.project_funding_ids"
       (change)="updateDisplayParameters('project_funding_ids', [fundingids.value])"
       >

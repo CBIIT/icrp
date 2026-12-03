@@ -581,8 +581,9 @@ class DatabaseSearch {
           'funding_organization'  => $row['FundingOrgShort'] ?? '',
           'funding_org_name'      => $row['FundingOrg'] ?? '',
           'award_code'            => $row['AwardCode'] ?? '',
-          // NCIATWP-11892: the row's ProjectFundingID, sent to ICRP Managers only
-          'project_funding_id'    => ProjectStatusAccess::isManager() ? ($row['LastProjectFundingID'] ?? '') : NULL,
+          // NCIATWP-11892: the row's Funding ID, sent to ICRP Managers only. A search by Funding IDs sends the matched
+          // ones (option A, e.g. "354, 180521"); any other search sends the sub-project shown in the row.
+          'project_funding_id'    => ProjectStatusAccess::isManager() ? ($row['MatchedFundingIDs'] ?? $row['LastProjectFundingID'] ?? '') : NULL,
         ];
       }
     }
@@ -636,8 +637,9 @@ class DatabaseSearch {
           'funding_organization'  => $row['FundingOrgShort'] ?? '',
           'funding_org_name'      => $row['FundingOrg'] ?? '',
           'award_code'            => $row['AwardCode'] ?? '',
-          // NCIATWP-11892: the row's ProjectFundingID, sent to ICRP Managers only
-          'project_funding_id'    => ProjectStatusAccess::isManager() ? ($row['LastProjectFundingID'] ?? '') : NULL,
+          // NCIATWP-11892: the row's Funding ID, sent to ICRP Managers only. A search by Funding IDs sends the matched
+          // ones (option A, e.g. "354, 180521"); any other search sends the sub-project shown in the row.
+          'project_funding_id'    => ProjectStatusAccess::isManager() ? ($row['MatchedFundingIDs'] ?? $row['LastProjectFundingID'] ?? '') : NULL,
         ];
       }
     }
