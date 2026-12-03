@@ -255,7 +255,8 @@ class ProjectViewComponent extends Component {
 
   /**
    * Saves the changed sub-project statuses (NCIATWP-11797). The server records who and when, and allows ICRP
-   * Managers only.
+   * Managers only. If no sub-project would stay active, the whole base project is inactivated too, after the
+   * Manager confirms (Luba, 2026-12-03); it then comes back only through Re-activate on the Search page.
    */
   async saveStatuses() {
     let pending = this.state.pending;
@@ -266,9 +267,10 @@ class ProjectViewComponent extends Component {
     let activeAfter = this.state.results.project_funding_details
       .filter(row => pending.hasOwnProperty(row.project_funding_id) ? pending[row.project_funding_id] : !!row.is_active)
       .length;
-    if (activeAfter === 0 && !window.confirm('After this change none of the sub-projects will be active, so the '
-        + 'project will no longer appear on the public site, although its status stays Active. Continue?')) {
-      return;
+    let inactivateProject = activeAfter === 0;
+    if (inactivateProject && !window.confirm('By inactivating all award funding, you also inactivate the project, so '
+        + 'it will not display in the search results. click OK to Continue or Cancel to exit the change.')) {
+      return;   // nothing saved; the checkboxes stay as the Manager left them
     }
 
     this.setState({ saving: true, saveMessage: null, saveError: null });
@@ -297,6 +299,21 @@ class ProjectViewComponent extends Component {
         group.forEach(id => { delete remaining[id]; });   // saved: no longer pending
       }
       saveMessage = `Saved: ${changed} sub-project status change${changed === 1 ? '' : 's'}.`;
+
+      if (inactivateProject) {
+        // no active sub-project is left: inactivate the base project too (records who and when; NCIATWP-11922)
+        let response = await fetch('/api/database/project_status', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+          body: JSON.stringify({ project_ids: [parseInt(this.props.project, 10)], active: false }),
+        });
+        if (!response.ok) {
+          throw new Error(`Project status change failed (${response.status})`);
+        }
+        saveMessage = 'All award funding is inactive, so the project was inactivated too. It no longer displays in '
+          + 'the search results; re-activate it from an Inactive search on the Search page.';
+      }
     }
     catch (exception) {
       console.error(exception);
@@ -439,6 +456,11 @@ class ProjectViewComponent extends Component {
               <div className="alert alert-danger funding-status-message" style={{ marginTop: 10 }}>{ this.state.saveError }</div>
             }
           </div>
+        }
+        {
+          // after the last sub-project was unchecked the project is inactive: still tell the Manager what happened
+          status && !status.is_active && this.state.saveMessage &&
+          <div className="alert alert-success funding-status-message" style={{ marginBottom: 10 }}>{ this.state.saveMessage }</div>
         }
         <DataTable columns={ table.columns } data={ table.data }
           limit={ table.data.length && table.data[0].is_base_row ? 6 : 5 } />
