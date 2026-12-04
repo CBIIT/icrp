@@ -268,7 +268,7 @@ class ProjectViewComponent extends Component {
       .filter(row => pending.hasOwnProperty(row.project_funding_id) ? pending[row.project_funding_id] : !!row.is_active)
       .length;
     let inactivateProject = activeAfter === 0;
-    if (inactivateProject && !window.confirm('By inactivating all award funding, you also inactivate the project, so '
+    if (inactivateProject && !window.confirm('By inactivating all award funding, you also inactivate the Project, so '
         + 'it will not display in the search results. click OK to Continue or Cancel to exit the change.')) {
       return;   // nothing saved; the checkboxes stay as the Manager left them
     }
