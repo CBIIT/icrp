@@ -2111,10 +2111,14 @@ GO
 CREATE PROCEDURE [dbo].[GetProjectDetail]
     @ProjectID INT    
 AS   
- -- Get the project's earlist funding - min ProjectFundingID
+ -- Get the project's earliest funding (min ProjectFundingID), preferring an active sub-project so the public never
+ -- sees an inactive sub-project's title, abstract, cancer types or CSO codes (NCIATWP-11797). An inactive project, which
+ -- only ICRP Managers can open, has no active sub-project and falls back to its earliest funding. (The CASE avoids NULLs
+ -- inside MIN, so no ANSI 'Null value is eliminated' warning reaches the PHP caller.)
 SELECT f.Title, mf.ProjectFundingID AS LastProjectFundingID, p.AwardCode, p.ProjectStartDate, p.ProjectEndDate, f.IsChildhood, a.TechAbstract AS TechAbstract, a.PublicAbstract AS PublicAbstract, f.MechanismCode + ' - ' + f.MechanismTitle AS FundingMechanism 
 FROM Project p	
-	JOIN (SELECT ProjectID, MIN(ProjectFundingID) AS ProjectFundingID FROM ProjectFunding GROUP BY ProjectID) mf ON p.ProjectID = mf.ProjectID
+	JOIN (SELECT ProjectID, ISNULL(NULLIF(MIN(CASE WHEN IsActive = 1 THEN ProjectFundingID ELSE 2147483647 END), 2147483647), MIN(ProjectFundingID)) AS ProjectFundingID
+		FROM ProjectFunding WHERE ProjectID = @ProjectID GROUP BY ProjectID) mf ON p.ProjectID = mf.ProjectID
 	JOIN ProjectFunding f ON f.ProjectFundingID = mf.ProjectFundingID	
 	LEFT JOIN ProjectAbstract a ON f.ProjectAbstractID = a.ProjectAbstractID
 WHERE p.ProjectID = @ProjectID
