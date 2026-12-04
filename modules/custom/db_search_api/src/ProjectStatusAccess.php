@@ -164,6 +164,35 @@ class ProjectStatusAccess {
   }
 
   /**
+   * One sub-project's status (NCIATWP-11798), or NULL if there's no such sub-project.
+   *
+   * @param \PDO $pdo
+   *   A connection to icrp_data.
+   * @param mixed $funding_id
+   *   The ProjectFundingID.
+   *
+   * @return array|null
+   *   is_active, updated_by, updated_date: the sub-project's own status, shown to Managers; and is_visible: whether
+   *   the public may see it, which also requires its base project to be active. Status changes keep an inactive
+   *   project's sub-projects inactive, but a data upload can add a new (active by default) sub-project to it.
+   */
+  public static function fundingStatus(PDO $pdo, $funding_id): ?array {
+    $stmt = $pdo->prepare('SELECT f.IsActive, f.StatusUpdatedBy, f.StatusUpdatedDate,
+        CASE WHEN f.IsActive = 1 AND p.IsActive = 1 THEN 1 ELSE 0 END AS IsVisible
+      FROM ProjectFunding f JOIN Project p ON p.ProjectID = f.ProjectID
+      WHERE f.ProjectFundingID = :funding_id');
+    $stmt->bindValue(':funding_id', intval($funding_id), PDO::PARAM_INT);
+    $stmt->execute();
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ? [
+      'is_active' => (bool) $row['IsActive'],
+      'is_visible' => (bool) $row['IsVisible'],
+      'updated_by' => $row['StatusUpdatedBy'],
+      'updated_date' => self::formatDate($row['StatusUpdatedDate']),
+    ] : NULL;
+  }
+
+  /**
    * The page non-managers get instead of an inactive project or sub-project.
    *
    * Never cached, because a Manager can change the status at any time.
