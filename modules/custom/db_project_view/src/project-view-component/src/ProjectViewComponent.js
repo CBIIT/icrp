@@ -67,7 +67,7 @@ class ProjectViewComponent extends Component {
       inactive: false,
       // ICRP Manager tools (NCIATWP-11797)
       pending: {},
-      showInactive: true,
+      showInactive: false,   // "Show inactive sub-projects" starts unticked (Luba, 2026-12-04)
       saving: false,
       saveMessage: null,
       saveError: null,
