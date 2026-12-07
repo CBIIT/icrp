@@ -52,12 +52,16 @@ export class SearchFormComponent {
   defaultParameters: any = {};
   displayParameters: any = {};
 
+  // NCIATWP-11796: only ICRP Managers see the Active/Inactive control (the server enforces it too)
+  isManager: boolean = false;
+
   constructor(
     private formBuilder: FormBuilder,
     private searchService: SearchService,
     public sharedService: SharedService,
   ) {
     this.search = new EventEmitter<object>();
+    this.isManager = (this.sharedService.get('userRoles') || []).map(role => role.trim()).indexOf('manager') > -1;
 
     this.form = formBuilder.group({
       search_terms: [''],
@@ -85,6 +89,8 @@ export class SearchFormComponent {
       is_childhood_cancer: [''],
       project_types: [''],
       cso_research_areas: [''],
+      project_status: ['active'],  // NCIATWP-11796: 'active' (default) or 'inactive', Managers only
+      project_funding_ids: [''],  // NCIATWP-11892: ProjectFundingIDs, Managers only
     });
   }
 
@@ -119,10 +125,14 @@ export class SearchFormComponent {
 
   setParameters(parameters, clearForm: boolean = false) {
     if (clearForm) {
-      this.form.reset();
+      this.form.reset({ project_status: 'active' });
     }
 
     for (let key in parameters) {
+      // NCIATWP-11892: the Manager-only fields stay empty for everyone else (the server ignores them anyway)
+      if (!this.isManager && (key === 'project_status' || key === 'project_funding_ids')) {
+        continue;
+      }
       setTimeout(e => this.form.controls[key].patchValue(parameters[key]), 0)
     }
   }
@@ -176,6 +186,6 @@ export class SearchFormComponent {
   }
 
   clearForm() {
-    this.form.reset();
+    this.form.reset({ project_status: 'active' });
   }
 }

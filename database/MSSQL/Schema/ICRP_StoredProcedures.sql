@@ -594,6 +594,7 @@ GO
 CREATE PROCEDURE [dbo].[GetProjectSearchSummaryBySearchID]  
     @SearchID INT
 AS   
+	DECLARE @isActive BIT = CASE WHEN EXISTS (SELECT 1 FROM SearchCriteria WHERE SearchCriteriaID = @SearchID AND ProjectStatus = 'Inactive') THEN 0 ELSE 1 END  -- NCIATWP-11796: this search's mode (Inactive only for Manager searches)
 	IF @SearchID = 0
 	BEGIN
 	   SELECT ResultCount AS TotalProjectCount, TotalRelatedProjectCount, LastBudgetYear FROM SearchResult  WHERE SearchCriteriaID = @SearchID  -- TBD
@@ -604,7 +605,7 @@ AS
 		-- (row 0 above is refreshed by RefreshSearchSummaryAllProjects whenever a status changes).
 		SELECT CASE WHEN EXISTS (SELECT 1 FROM SearchResultProject WHERE SearchCriteriaID = @SearchID)
 					THEN (SELECT COUNT(DISTINCT srp.ProjectID) FROM SearchResultProject srp
-							JOIN vwActiveProjects a ON a.ProjectID = srp.ProjectID
+							JOIN (SELECT ProjectID FROM vwActiveProjects WHERE @isActive = 1 UNION ALL SELECT ProjectID FROM Project WHERE @isActive = 0 AND IsActive = 0) a ON a.ProjectID = srp.ProjectID
 						WHERE srp.SearchCriteriaID = @SearchID)
 					ELSE ResultCount END AS TotalProjectCount,
 			TotalRelatedProjectCount, LastBudgetYear
@@ -1942,6 +1943,7 @@ CREATE PROCEDURE [dbo].[GetProjectAwardStatsBySearchID]
 	@ResultCount INT OUTPUT,  -- return the total project count		
 	@ResultAmount float OUTPUT  -- return the total project funding amount	
 AS   
+	DECLARE @isActive BIT = CASE WHEN EXISTS (SELECT 1 FROM SearchCriteria WHERE SearchCriteriaID = @SearchID AND ProjectStatus = 'Inactive') THEN 0 ELSE 1 END  -- NCIATWP-11796: this search's mode (Inactive only for Manager searches)
 
 	------------------------------------------------------
 	-- Get saved search results by searchID
@@ -2007,7 +2009,7 @@ AS
 	----------------------------------
 	SELECT f.ProjectID, f.ProjectFundingID, ext.CalendarYear, ext.CalendarAmount, o.Currency INTO #pf 
 	FROM #proj r		
-		JOIN ProjectFunding f ON r.ProjectID = f.ProjectID AND f.IsActive = 1	
+		JOIN ProjectFunding f ON r.ProjectID = f.ProjectID AND f.IsActive = @isActive	
 		JOIN ProjectFundingExt ext ON ext.ProjectFundingID = f.ProjectFundingID
 		JOIN FundingOrg o ON f.FundingOrgID = o.FundingOrgID		
 	WHERE (@YearList IS NULL) OR (ext.CalendarYear IN (SELECT VALUE AS [CalendarYear] FROM dbo.ToStrTable(@YearList))) AND
@@ -2109,10 +2111,14 @@ GO
 CREATE PROCEDURE [dbo].[GetProjectDetail]
     @ProjectID INT    
 AS   
- -- Get the project's earlist funding - min ProjectFundingID
+ -- Get the project's earliest funding (min ProjectFundingID), preferring an active sub-project so the public never
+ -- sees an inactive sub-project's title, abstract, cancer types or CSO codes (NCIATWP-11797). An inactive project, which
+ -- only ICRP Managers can open, has no active sub-project and falls back to its earliest funding. (The CASE avoids NULLs
+ -- inside MIN, so no ANSI 'Null value is eliminated' warning reaches the PHP caller.)
 SELECT f.Title, mf.ProjectFundingID AS LastProjectFundingID, p.AwardCode, p.ProjectStartDate, p.ProjectEndDate, f.IsChildhood, a.TechAbstract AS TechAbstract, a.PublicAbstract AS PublicAbstract, f.MechanismCode + ' - ' + f.MechanismTitle AS FundingMechanism 
 FROM Project p	
-	JOIN (SELECT ProjectID, MIN(ProjectFundingID) AS ProjectFundingID FROM ProjectFunding GROUP BY ProjectID) mf ON p.ProjectID = mf.ProjectID
+	JOIN (SELECT ProjectID, ISNULL(NULLIF(MIN(CASE WHEN IsActive = 1 THEN ProjectFundingID ELSE 2147483647 END), 2147483647), MIN(ProjectFundingID)) AS ProjectFundingID
+		FROM ProjectFunding WHERE ProjectID = @ProjectID GROUP BY ProjectID) mf ON p.ProjectID = mf.ProjectID
 	JOIN ProjectFunding f ON f.ProjectFundingID = mf.ProjectFundingID	
 	LEFT JOIN ProjectAbstract a ON f.ProjectAbstractID = a.ProjectAbstractID
 WHERE p.ProjectID = @ProjectID
@@ -2276,6 +2282,10 @@ BEGIN
 	DECLARE @filterList varchar(2000)
 
 	SELECT * INTO #criteria FROM SearchCriteria WHERE SearchCriteriaID = @SearchID
+	IF EXISTS (SELECT * FROM #criteria WHERE ProjectStatus = 'Inactive')  -- NCIATWP-11796: Manager search for inactive projects
+		INSERT INTO @SearchCriteria SELECT 'Project Status:', 'Inactive' FROM #criteria
+	IF EXISTS (SELECT * FROM #criteria WHERE ProjectFundingIDList IS NOT NULL)  -- NCIATWP-11892
+		INSERT INTO @SearchCriteria SELECT 'Funding ID(s):', LEFT(ProjectFundingIDList, 250) FROM #criteria
 
 	IF EXISTS (SELECT * FROM #criteria WHERE TermSearchType IS NOT NULL)
 		INSERT INTO @SearchCriteria SELECT 'Term Search Type:', TermSearchType FROM #criteria
@@ -2610,6 +2620,7 @@ CREATE  PROCEDURE [dbo].[GetProjectExportsSingleBySearchID]
   @Year smallint = NULL
 	  
 AS   
+	DECLARE @isActive BIT = CASE WHEN EXISTS (SELECT 1 FROM SearchCriteria WHERE SearchCriteriaID = @SearchID AND ProjectStatus = 'Inactive') THEN 0 ELSE 1 END  -- NCIATWP-11796: this search's mode (Inactive only for Manager searches)
 	IF @Year IS NULL
 		SELECT @Year = MAX(Year) FROM CurrencyRate	
 
@@ -2641,7 +2652,7 @@ AS
 
 	IF @SearchID = 0
 	BEGIN
-		INSERT INTO @Result SELECT DISTINCT v.ProjectID FROM vwProjectFundings v JOIN ProjectFunding af ON af.ProjectFundingID = v.ProjectFundingID AND af.IsActive = 1		
+		INSERT INTO @Result SELECT DISTINCT v.ProjectID FROM vwProjectFundings v JOIN ProjectFunding af ON af.ProjectFundingID = v.ProjectFundingID AND af.IsActive = @isActive		
 	END
 	ELSE
 	BEGIN
@@ -2688,7 +2699,7 @@ AS
 	INTO #pf
 	FROM #base b
 		JOIN Project p ON b.ProjectID = p.ProjectID		
-		JOIN ProjectFunding f ON b.ProjectID = f.ProjectID AND f.IsActive = 1
+		JOIN ProjectFunding f ON b.ProjectID = f.ProjectID AND f.IsActive = @isActive
 		JOIN FundingOrg o ON o.FundingOrgID = f.FundingOrgID		
 		JOIN ProjectFundingInvestigator people ON f.ProjectFundingID = people.ProjectFundingID		
 		-- pi or collaboratos institutions
@@ -2893,6 +2904,7 @@ CREATE PROCEDURE [dbo].[GetProjectCSOandCancerTypeExportsBySearchID]
 	 @Year INT = NULL,	  -- if null, use the latest currency year available
 	 @Type VARCHAR(25) = 'Count' -- Count' or 'Amount'	 
 AS   		
+	DECLARE @isActive BIT = CASE WHEN EXISTS (SELECT 1 FROM SearchCriteria WHERE SearchCriteriaID = @SearchID AND ProjectStatus = 'Inactive') THEN 0 ELSE 1 END  -- NCIATWP-11796: this search's mode (Inactive only for Manager searches)
 	
 	------------------------------------------------------
 	-- Get saved search results by searchID
@@ -2971,7 +2983,7 @@ AS
 	----------------------------------
 	SELECT f.ProjectID, f.ProjectFundingID, pcso.CSOCode, ct.Name AS CancerType, (pcso.Relevance * pc.Relevance)/10000 AS Relvance, f.Amount, o.Currency INTO #pf 
 	FROM #Result r		
-		JOIN ProjectFunding f ON r.ProjectID = f.ProjectID AND f.IsActive = 1	
+		JOIN ProjectFunding f ON r.ProjectID = f.ProjectID AND f.IsActive = @isActive	
 		JOIN FundingOrg o ON f.FundingOrgID = o.FundingOrgID		
 		JOIN (SELECT * FROM ProjectCancerType WHERE isnull(Relevance,0) <> 0) pc ON f.projectFundingID = pc.projectFundingID
 		JOIN CancerType ct ON ct.CancerTypeID = pc.CancerTypeID	

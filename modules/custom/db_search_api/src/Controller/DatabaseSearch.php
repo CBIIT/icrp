@@ -8,6 +8,7 @@ namespace Drupal\db_search_api\Controller;
 
 use PDO;
 use PDOStatement;
+use Drupal\db_search_api\ProjectStatusAccess;
 
 /**
  * Static functions for db_search_api routes.
@@ -186,6 +187,8 @@ class DatabaseSearch {
       'cancer_types'                 => split($results['CancerTypeList']),
       'project_types'                => split($results['ProjectTypeList']),
       'cso_research_areas'           => split($results['CSOList']),
+      'project_status'               => ($results['ProjectStatus'] ?? NULL) === 'Inactive' ? 'inactive' : NULL,  // NCIATWP-11796
+      'project_funding_ids'          => $results['ProjectFundingIDList'] ?? NULL,  // NCIATWP-11892
     ]) : [];
   }
 
@@ -554,6 +557,8 @@ class DatabaseSearch {
         @projectTypeList      = :project_types,
         @ChildhoodCancerList  = :is_childhood_cancer,
         @CSOList              = :cso_research_areas,
+        @ProjectStatus        = :project_status,
+        @projectFundingIDList = :project_funding_ids,
         @searchCriteriaID     = :search_id,
         @ResultCount          = NULL';
 
@@ -576,6 +581,9 @@ class DatabaseSearch {
           'funding_organization'  => $row['FundingOrgShort'] ?? '',
           'funding_org_name'      => $row['FundingOrg'] ?? '',
           'award_code'            => $row['AwardCode'] ?? '',
+          // NCIATWP-11892: the row's Funding ID, sent to ICRP Managers only. A search by Funding IDs sends the matched
+          // ones (option A, e.g. "354, 180521"); any other search sends the sub-project shown in the row.
+          'project_funding_id'    => ProjectStatusAccess::isManager() ? ($row['MatchedFundingIDs'] ?? $row['LastProjectFundingID'] ?? '') : NULL,
         ];
       }
     }
@@ -629,6 +637,9 @@ class DatabaseSearch {
           'funding_organization'  => $row['FundingOrgShort'] ?? '',
           'funding_org_name'      => $row['FundingOrg'] ?? '',
           'award_code'            => $row['AwardCode'] ?? '',
+          // NCIATWP-11892: the row's Funding ID, sent to ICRP Managers only. A search by Funding IDs sends the matched
+          // ones (option A, e.g. "354, 180521"); any other search sends the sub-project shown in the row.
+          'project_funding_id'    => ProjectStatusAccess::isManager() ? ($row['MatchedFundingIDs'] ?? $row['LastProjectFundingID'] ?? '') : NULL,
         ];
       }
     }

@@ -12,6 +12,7 @@ use Drupal\Core\Controller\ControllerBase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use PDO;
+use Drupal\db_search_api\ProjectStatusAccess;
 
 /**
  * Controller routines for db_map routes.
@@ -114,6 +115,11 @@ private static function createResponse($data): JsonResponse {
 
   public static function getPeopleMap($funding_id): array {
     \Drupal::service('page_cache_kill_switch')->trigger();
+    // An inactive sub-project's investigators are for ICRP Managers only (NCIATWP-11798)
+    $status = ProjectStatusAccess::fundingStatus(PDOBuilder::getConnection('icrp_database'), $funding_id);
+    if ($status && !$status['is_visible'] && !ProjectStatusAccess::isManager()) {
+      return ProjectStatusAccess::inactivePage('People Map');
+    }
     $results = self::get_funding($funding_id, 'icrp_database');
     $layers = self::get_map_layers('icrp_database');
     return [
@@ -127,6 +133,9 @@ private static function createResponse($data): JsonResponse {
         'library' => [
           'db_map/map.people'
         ],
+      ],
+      '#cache' => [
+        'max-age' => 0,  // the status can change at any time (NCIATWP-11798)
       ],
     ];
   }
@@ -176,6 +185,9 @@ private static function createResponse($data): JsonResponse {
         'city' => '',
       ]
     );
+    if (!ProjectStatusAccess::canViewSearch($connection, $parameters['searchId'])) {
+      return ProjectStatusAccess::forbiddenResponse();  // NCIATWP-11796
+    }
     $data = MappingTool::getLocations($connection, $parameters);
     return self::createResponse($data);
   }
@@ -190,6 +202,9 @@ private static function createResponse($data): JsonResponse {
   public static function getSearchParameters(Request $request): JSONResponse {
     $connection = PDOBuilder::getConnection('icrp_database');
     $parameters = self::array_merge_intersection($request->query->all(), ['searchId' => 0]);
+    if (!ProjectStatusAccess::canViewSearch($connection, $parameters['searchId'])) {
+      return ProjectStatusAccess::forbiddenResponse();  // NCIATWP-11796
+    }
     $data = MappingTool::getSearchParameters($connection, $parameters);
     return self::createResponse($data);
   }
@@ -211,6 +226,9 @@ private static function createResponse($data): JsonResponse {
       'city' => NULL,
       'institution' => NULL,
     ]);
+    if (!ProjectStatusAccess::canViewSearch($connection, $parameters['searchId'])) {
+      return ProjectStatusAccess::forbiddenResponse();  // NCIATWP-11796
+    }
     $data = MappingTool::getNewSearchId($connection, $parameters);
     return self::createResponse($data);
   }

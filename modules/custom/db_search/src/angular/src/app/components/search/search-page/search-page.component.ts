@@ -37,7 +37,12 @@ export class SearchPageComponent implements AfterViewInit {
     lastBudgetYear: 0,
     analytics: {},
     expiredSearchID: false,
+    unavailableSearchID: false,  // NCIATWP-11796: a Manager's Inactive search opened by someone else
+    statusMessage: null,  // NCIATWP-11800: result of a Manager's status change
   }
+
+  // NCIATWP-11892: only ICRP Managers get the Manager-only tools and columns (the server checks the role too)
+  isManager: boolean = false;
 
   tables = {
     projects: 'Projects',
@@ -58,6 +63,22 @@ export class SearchPageComponent implements AfterViewInit {
     private formBuilder: FormBuilder
   ) {
     this.resetAnalytics();
+    this.isManager = (this.sharedService.get('userRoles') || []).map(role => role.trim()).indexOf('manager') > -1;
+  }
+
+  // Managers can inactivate projects from an Active search (NCIATWP-11800)
+  // and re-activate them from an Inactive search (NCIATWP-11795)
+  get statusAction(): string {
+    if (!this.isManager) {
+      return null;
+    }
+    return this.state.searchParameters['project_status'] === 'inactive' ? 'reactivate' : 'inactivate';
+  }
+
+  // Show the outcome and re-run the search so the changed projects drop out of the list, counts and charts
+  onStatusChanged(event: { message: string }) {
+    this.getSearchResults({ parameters: this.state.searchParameters });
+    this.state.statusMessage = event.message;
   }
 
   ngAfterViewInit() {
@@ -134,6 +155,7 @@ export class SearchPageComponent implements AfterViewInit {
 
         else {
           let parameters = removeEmptyProperties(response);
+          this.state.searchParameters = parameters;  // NCIATWP-11800: the reopened search's mode decides the Manager tools
           if (parameters['years']) {
             let currentYear = new Date().getFullYear();
             let isAuthenticated = this.sharedService.get('authenticated');
@@ -157,10 +179,14 @@ export class SearchPageComponent implements AfterViewInit {
           this.searchForm.setParameters(parameters);
           this.getSortedPaginatedResults({ search_id: searchID }, () => {
             this.getSearchSummary(true)
-              .subscribe(e => this.chartsPanel.updateCharts(searchID));
+              .subscribe(e => this.chartsPanel && this.chartsPanel.updateCharts(searchID));
           });
         }
 
+      }, error => {
+        // NCIATWP-11796: the server refuses a Manager's Inactive search to everyone else (403)
+        this.state.unavailableSearchID = true;
+        this.performDefaultSearch();
       });
   }
 
@@ -274,6 +300,7 @@ export class SearchPageComponent implements AfterViewInit {
   getSearchResults(event: any) {
     this.resetAnalytics();
     this.state.loading = true;
+    this.state.statusMessage = null;
     this.state.searchParameters = this.filterSearchParameters(deepCopy(event.parameters));
 
     for(let key in this.searchResultViews) {
@@ -290,7 +317,7 @@ export class SearchPageComponent implements AfterViewInit {
         this.state.loading = false;
 
         this.getSearchSummary(true)
-          .subscribe(e => this.chartsPanel.updateCharts(this.state.searchID));
+          .subscribe(e => this.chartsPanel && this.chartsPanel.updateCharts(this.state.searchID));
 
         this.sharedService.set('searchID', this.state.searchID);
 
@@ -312,7 +339,10 @@ export class SearchPageComponent implements AfterViewInit {
             ? budgetYear
             : validYears[0];
 
-          this.chartsPanel.form.controls.conversion_year.patchValue(this.state.lastBudgetYear.toString());
+          // the charts panel isn't drawn when a search finds nothing (e.g. an Inactive search with no inactive projects)
+          if (this.chartsPanel) {
+            this.chartsPanel.form.controls.conversion_year.patchValue(this.state.lastBudgetYear.toString());
+          }
         }
 
         return this.state;
