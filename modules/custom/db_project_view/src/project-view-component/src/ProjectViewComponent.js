@@ -64,6 +64,7 @@ class ProjectViewComponent extends Component {
       results: null,
       loading: true,
       error: false,
+      inactive: false,
       table: {
         columns: [],
         data: []
@@ -75,10 +76,21 @@ class ProjectViewComponent extends Component {
   async updateResults(project) {
     try {
       let endpoint = `${this.props.source}/project/get/${project}`;
-      let response = await fetch(endpoint);
+      // send the session cookie: the server decides by role what this page may show (NCIATWP-11799)
+      let response = await fetch(endpoint, { credentials: 'same-origin' });
 
       /** @type {apiResults} */
       let results = await response.json();
+
+      // non-managers get only this flag for a project the public doesn't see
+      if (results.project_inactive) {
+        this.setState({
+          loading: false,
+          inactive: true,
+          results: results,
+        });
+        return;
+      }
 
       let table = {
         columns: [
@@ -203,11 +215,22 @@ class ProjectViewComponent extends Component {
   }
 
   render() {
+    if (!this.state.loading && this.state.inactive) {
+      return <div>
+        <div className="relative">
+          <h1 className="h1">{ this.props.title }</h1>
+        </div>
+        <p className="project-inactive-message margin-top">This project is no longer active.</p>
+      </div>
+    }
+
     if (!this.state.loading && this.state.results) {
       let project_details = this.state.results.project_details[0];
       let cancer_types = this.state.results.cancer_types;
       let cso_research_areas = this.state.results.cso_research_areas;
       let table = this.state.table;
+      // ICRP Managers only: the base/parent project's status, who changed it and when (NCIATWP-11799)
+      let status = this.state.results.is_manager ? this.state.results.project_status : null;
 
       return <div>
 
@@ -223,6 +246,28 @@ class ProjectViewComponent extends Component {
         <hr />
 
         <dl className="dl-horizontal margin-bottom margin-top">
+
+          {
+            status && [
+              <dt key="status-label">Status</dt>,
+              <dd key="status-value" id="project-status">
+                <b>{ status.is_active ? 'Active' : 'Inactive' }</b>
+                {
+                  status.is_active && !status.is_visible
+                  ? ' (hidden from the public: none of its sub-projects is active)'
+                  : ''
+                }
+              </dd>,
+              <dt key="changed-label">Status Changed</dt>,
+              <dd key="changed-value" id="project-status-changed">
+                {
+                  status.updated_date
+                  ? `${status.updated_date} by ${status.updated_by || 'unknown'}`
+                  : 'Never changed'
+                }
+              </dd>
+            ]
+          }
 
           <dt>Title</dt>
           <dd>{ project_details.project_title || 'N/A' }</dd>
