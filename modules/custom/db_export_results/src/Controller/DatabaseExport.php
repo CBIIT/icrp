@@ -29,7 +29,21 @@ class DatabaseExport {
   public const EXPORT_GRAPHS_PARTNERS                         = 'EXPORT_GRAPHS_PARTNERS';
 
   private string $output_directory;
+  private bool $private_output = FALSE;
   private array $EXPORT_MAP;
+
+  /** Where to download a private export (NCIATWP-11796): Manager-only route, see privateDirectory(). */
+  public const PRIVATE_DOWNLOAD_PATH = '/api/database/export/download/';
+
+  /**
+   * Folder for exports that must not be reachable by URL (a Manager's Inactive search, NCIATWP-11796).
+   *
+   * It is outside the web root, so the web server never serves these files; they are only handed out by
+   * DatabaseExportController::downloadPrivateExport, which requires the manager role.
+   */
+  public static function privateDirectory(): string {
+    return rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'icrp-private-exports';
+  }
 
   private static function truncateCellValue($value): string {
     if ($value === null) {
@@ -42,14 +56,30 @@ class DatabaseExport {
 
   /**
    * Ensure that the output directory exists
+   *
+   * @param bool $private
+   *   TRUE for an export that only ICRP Managers may download (NCIATWP-11796): it is written to
+   *   privateDirectory() instead of the public exports folder.
    */
-  function __construct() {
+  function __construct(bool $private = FALSE) {
 
-    $this->output_directory = \Drupal::config('icrp-tmp')->get('exports') ?? 'data/tmp/exports';
+    $this->private_output = $private;
+    $this->output_directory = $private
+      ? self::privateDirectory()
+      : (\Drupal::config('icrp-tmp')->get('exports') ?? 'data/tmp/exports');
 
     // create the output directory if it does not exist
     if (!file_exists($this->output_directory)) {
-      mkdir($this->output_directory, 0744, true);
+      mkdir($this->output_directory, $private ? 0700 : 0744, true);
+    }
+
+    // private exports are fetched once, right after they are made: remove any left over for more than a day
+    if ($private) {
+      foreach (glob($this->output_directory . DIRECTORY_SEPARATOR . '*.xlsx') ?: [] as $old) {
+        if (is_file($old) && filemtime($old) < time() - 86400) {
+          @unlink($old);
+        }
+      }
     }
 
     /**
@@ -547,6 +577,14 @@ class DatabaseExport {
    * @return array
    */
   function buildOutputPaths(string $filename): array {
+    if ($this->private_output) {
+      // not under the web root: hand out the Manager-only download route instead of a file URL (NCIATWP-11796)
+      return [
+        'filepath'  => $this->output_directory . DIRECTORY_SEPARATOR . $filename,
+        'uri'       => self::PRIVATE_DOWNLOAD_PATH . rawurlencode($filename),
+      ];
+    }
+
     $relative_path = join('/', [$this->output_directory, $filename]);
     $absolute_path = self::getAbsolutePath($relative_path);
     $uri = join('/', [null, $relative_path]);
