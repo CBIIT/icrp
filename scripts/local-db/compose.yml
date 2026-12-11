@@ -1,0 +1,55 @@
+# Local ICRP databases for development. Managed by scripts/local-db-*.sh.
+# Settings come from scripts/local-db/.env, which local-db-setup.sh creates.
+# Ports are published on 127.0.0.1 only, so nothing is reachable from the network.
+# ./import is writable for SQL Server (bacpac exports land there) and read-only for MySQL.
+services:
+  mssql:
+    build:
+      context: .
+      dockerfile: Dockerfile.mssql-fts
+      args:
+        MSSQL_VERSION: ${MSSQL_VERSION:-2022}
+    image: icrp-local/mssql-fts:${MSSQL_VERSION:-2022}
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_AGENT_ENABLED: "true"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?run scripts/local-db-setup.sh first}
+    ports:
+      - "127.0.0.1:${MSSQL_PORT:-1433}:1433"
+    volumes:
+      - mssql-data:/var/opt/mssql
+      - ./import:/import
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/sqlq", "-b", "-o", "/dev/null", "-Q", "SELECT 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 120s
+
+  mysql:
+    image: mysql:${MYSQL_VERSION:-8.0}
+    command: ["--max_allowed_packet=256M"]
+    cap_add:
+      - SYS_NICE
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run scripts/local-db-setup.sh first}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-icrp}
+      MYSQL_USER: ${MYSQL_USER:-icrp}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?run scripts/local-db-setup.sh first}
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./import:/import:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 -uroot --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+volumes:
+  mssql-data:
+  mysql-data:

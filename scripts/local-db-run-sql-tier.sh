@@ -105,6 +105,14 @@ esac
 # ---- connect and run -----------------------------------------------------------------------
 ensure_local_mssql
 open_dev_tunnel   # tries the bastion directly, then hops through JUMP_HOST
+# The shared sign-in helper's prompts say "dev" whatever the tier is. Say the real target first,
+# so nobody reads the wrong tier's settings.php for the password — on stage or prod that matters.
+cat <<TIERNOTE
+
+>>> Signing in to the $UPPER_TIER SQL Server as $REMOTE_MSSQL_USER.
+>>> The next few lines say "dev"; ignore that wording. The target is $UPPER_TIER.
+>>> The password is the one in settings.php on the $UPPER_TIER server${JUMP_HOST:+ ($JUMP_HOST)}.
+TIERNOTE
 sign_in_dev       # its wording says "dev"; the tier is the one in the banner above
 
 # Both exclude checks already ran, before any connection was opened; just make the directory.
