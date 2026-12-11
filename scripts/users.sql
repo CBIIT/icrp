@@ -1,0 +1,1 @@
+printf '%s\n' "SELECT name AS db_user, type_desc, SUSER_SNAME(sid) AS login FROM sys.database_principals WHERE type IN ('S','U') AND principal_id > 4 ORDER BY name;" GO 

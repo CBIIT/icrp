@@ -1,0 +1,1 @@
+printf '%s\n' "SELECT SUSER_SNAME() AS signed_in_as, HAS_PERMS_BY_NAME(NULL, NULL, 'ALTER ANY LOGIN') AS can_manage_logins, HAS_PERMS_BY_NAME('icrp_data', 'DATABASE', 'VIEW DEFINITION') AS icrp_data_view_definition;" GO 
